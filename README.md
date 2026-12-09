@@ -32,6 +32,14 @@ Use the links to open each office directly:
   - Logan View-Scribner-Snyder
   - Schuyler
 
+- [schuylerwest-office](https://hyst16.github.io/hsbasketball-tv-board/?office=schuylerwest-office)
+  - Schuyler
+  - Scotus Central Catholic
+  - Howells-Dodge
+  - Aquinas Catholic
+  - Clarkson
+  - Leigh
+
 - [tarnov-office](https://hyst16.github.io/hsbasketball-tv-board/?office=tarnov-office)
   - Columbus
   - Columbus Lakeview
