@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+<meta http-equiv="Pragma" content="no-cache" />
+<meta http-equiv="Expires" content="0" />
+<title>Local HS Basketball</title>
+<style>
+  /* Everything is laid out on a fixed 1920x1080 stage (#stage) that the script
+     scales to fit the screen (720p, 1080p, 4K), the same way the Husker boards work.
+     Sizes below are in 1080p pixels. Non-16:9 screens get black bars, never cropping. */
+  :root {
+    --bg:#0b0e13; --card:#121722; --panel:#171e2b; --ink:#eef3fa; --muted:#93a4b8; --line:rgba(255,255,255,.09);
+    --win:#1f7a35; --loss:#7a2222; --tie:#3a3f4b; --accent:#e8772e; --safe:48px;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#000; color:var(--ink);
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  #stage { position:absolute; left:50%; top:50%; width:1920px; height:1080px; transform:translate(-50%,-50%);
+    transform-origin:center center; overflow:hidden; background:var(--bg); }
+
+  header { position:absolute; left:var(--safe); right:var(--safe); top:36px; height:72px; display:flex; align-items:center; gap:18px; }
+  .ball { width:58px; height:58px; flex:0 0 auto; filter:drop-shadow(0 4px 10px rgba(232,119,46,.35)); }
+  .title { font-size:44px; font-weight:850; letter-spacing:.3px; white-space:nowrap; }
+  .clock { margin-left:auto; text-align:right; color:var(--muted); font-size:22px; line-height:1.25; }
+  .clock b { color:var(--ink); font-size:34px; font-weight:800; display:block; font-variant-numeric:tabular-nums; }
+
+  .body { position:absolute; left:var(--safe); right:var(--safe); top:132px; bottom:64px; display:grid;
+    grid-template-columns:repeat(2, minmax(0,1fr)); gap:28px; transition:opacity .35s ease; }
+  .body.fading { opacity:0; }
+  .sch { background:var(--card); border-radius:22px; padding:20px 26px 22px; display:flex; flex-direction:column; gap:14px; min-height:0; }
+  .sch-name { font-size:42px; font-weight:850; line-height:1.1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* Each team panel gets exactly half the card; its game rows split that height
+     evenly, so a full list (last 3 + next 4) can never spill out of the card. */
+  .team { flex:1 1 0; display:flex; flex-direction:column; border-radius:16px; padding:12px 18px 8px; min-height:0; overflow:hidden;
+    background:var(--panel); border:1px solid rgba(255,255,255,.07); }
+  .thead { flex:0 0 auto; display:flex; align-items:center; gap:16px; padding-bottom:10px; }
+  .tag { font-size:24px; font-weight:900; letter-spacing:3px; padding:6px 22px; border-radius:999px; white-space:nowrap; }
+  .tag.girls { color:#fff; box-shadow:inset 0 0 0 3px #fff; }
+  .tag.boys  { color:#0b0e13; background:#fff; }
+  .cls { font-size:22px; font-weight:700; color:var(--muted); }
+  .rec { margin-left:auto; font-size:34px; font-weight:850; font-variant-numeric:tabular-nums; }
+  .rec small { font-size:16px; letter-spacing:2px; color:var(--muted); font-weight:700; margin-right:10px; }
+
+  .g-row { flex:1 1 0; min-height:0; display:grid; grid-template-columns:150px minmax(0,1fr) auto; align-items:center; gap:14px;
+    font-size:24px; padding:0 6px; border-top:1px solid var(--line); }
+  .g-row .d { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .g-row.next .d { color:var(--ink); font-weight:700; }
+  .g-row.today { background:rgba(232,119,46,.16); border-radius:8px; }
+  .g-row.today .d { color:var(--accent); }
+  .g-row .r { display:flex; gap:10px; align-items:center; font-variant-numeric:tabular-nums; font-weight:800; white-space:nowrap; }
+  .g-row .r.ha { color:var(--muted); font-weight:600; }
+  .pill { display:inline-block; min-width:42px; text-align:center; font-weight:850; border-radius:10px; padding:2px 10px; }
+  .pill.W { background:var(--win); } .pill.L { background:var(--loss); } .pill.T { background:var(--tie); }
+  .muted { color:var(--muted); }
+  .ell { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .empty { flex:1; display:flex; align-items:center; color:var(--muted); font-size:24px; padding:0 6px; }
+
+  .foot { position:absolute; left:var(--safe); bottom:18px; color:var(--muted); font-size:18px; }
+  .dots { position:absolute; right:var(--safe); bottom:20px; display:flex; gap:10px; }
+  .dots i { width:14px; height:14px; border-radius:50%; background:rgba(255,255,255,.18); }
+  .dots i.on { background:var(--accent); }
+  .msg { position:absolute; inset:132px var(--safe) 64px; display:flex; align-items:center; justify-content:center;
+    color:var(--muted); font-size:30px; text-align:center; }
+  .debug { position:fixed; right:8px; bottom:8px; padding:6px 8px; font:12px/1.2 monospace; color:#ddd;
+    background:rgba(0,0,0,.65); border:1px solid rgba(255,255,255,.2); border-radius:8px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <header>
+    <svg class="ball" viewBox="0 0 64 64" aria-hidden="true">
+      <defs><radialGradient id="ballFill" cx="38%" cy="32%" r="70%"><stop offset="0" stop-color="#f59a4a"/><stop offset="1" stop-color="#c85a1c"/></radialGradient></defs>
+      <circle cx="32" cy="32" r="29" fill="url(#ballFill)" stroke="#2a1306" stroke-width="2.5"/>
+      <g fill="none" stroke="#2a1306" stroke-width="2.5" stroke-linecap="round">
+        <path d="M32 3v58M3 32h58"/>
+        <path d="M12.5 10.5c7 6 10.5 13 10.5 21.5S19.5 47.5 12.5 53.5"/>
+        <path d="M51.5 10.5c-7 6-10.5 13-10.5 21.5s3.5 15.5 10.5 21.5"/>
+      </g>
+    </svg>
+    <div class="title">Local HS Basketball</div>
+    <div class="clock"><b id="time">--:--</b><span id="date"></span></div>
+  </header>
+  <div class="body" id="body"></div>
+  <div class="foot" id="foot"></div>
+  <div class="dots" id="dots"></div>
+</div>
+<div id="debug" class="debug" hidden></div>
+
+<script>
+/* URL options:
+   ?office=tarnov-office   which group of schools from teams.json (required)
+   &rotate=15              seconds per page (2 schools per page)
+   &tvscale=0.67           force a scale if a TV reports its size wrong
+   &debug=1                show screen-size info in the corner            */
+const P = new URLSearchParams(location.search);
+const OFFICE = P.get("office") || "";
+const ROTATE_S = Math.max(5, parseInt(P.get("rotate") || "15", 10));
+const PER_PAGE = 2, PAST = 3, UPCOMING = 4;
+const DATA_REFRESH_MIN = 10;
+
+const $ = id => document.getElementById(id);
+const norm = s => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const D = iso => new Date(iso + "T00:00:00");
+const md = iso => { const d = D(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const dmd = iso => `${DOW[D(iso).getDay()]} ${md(iso)}`;
+function today() { const t = new Date(); t.setHours(0, 0, 0, 0); return t; }
+
+let data = null, schools = [], pageIdx = 0;
+
+/* ---------- data ---------- */
+async function loadJSON(url) {
+  const r = await fetch(url + (url.includes("?") ? "&" : "?") + "v=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error(url + " " + r.status);
+  return r.json();
+}
+async function refreshData() {
+  try {
+    const [teams, d] = await Promise.all([loadJSON("teams.json"), loadJSON("data/basketball.json")]);
+    schools = teams[OFFICE] || [];
+    data = d;
+  } catch (e) { console.warn("data refresh failed; keeping what we had", e); }
+}
+
+function teamInfo(gender, name) {
+  const t = data && data[gender] && data[gender][norm(name)];
+  if (!t) return null;
+  const t0 = today();
+  const done = t.games.filter(g => g.wl && D(g.date) <= t0);
+  const upcoming = t.games.filter(g => !g.wl && D(g.date) >= t0);
+  let w = 0, l = 0, tie = 0;
+  done.forEach(g => g.wl === "W" ? w++ : g.wl === "L" ? l++ : tie++);
+  return { cls: t.class, rec: tie ? `${w}-${l}-${tie}` : `${w}-${l}`, past: done.slice(-PAST), next: upcoming.slice(0, UPCOMING) };
+}
+
+/* ---------- render ---------- */
+const oppText = g => g.opp ? `${g.away ? "@" : "vs"} ${esc(g.opp)}` : esc(g.tourn || "TBD");
+const evtText = g => (g.opp && g.tourn) ? ` <span class="muted">· ${esc(g.tourn)}</span>` : "";
+
+function teamPanel(gender, name) {
+  const label = gender === "girls" ? "GIRLS" : "BOYS";
+  const info = teamInfo(gender, name);
+  if (!info) {
+    const other = gender === "girls" ? "boys" : "girls";
+    const why = teamInfo(other, name)
+      ? `No ${gender} team listed with NSAA`                                   // e.g. single-gender schools
+      : `No NSAA schedule found for “${esc(name)}” — check the name in teams.json`;
+    return `<div class="team"><div class="thead"><span class="tag ${gender}">${label}</span></div>
+      <div class="empty">${why}</div></div>`;
+  }
+  const t0 = today().getTime();
+  const rows =
+    info.past.map(g => `<div class="g-row"><span class="d">${dmd(g.date)}</span>
+      <span class="ell">${oppText(g)}${evtText(g)}</span>
+      <span class="r"><span class="pill ${g.wl}">${g.wl}</span>${esc(g.score)}</span></div>`).join("") +
+    info.next.map(g => { const isToday = D(g.date).getTime() === t0; return `<div class="g-row next${isToday ? " today" : ""}">
+      <span class="d">${isToday ? "TONIGHT" : dmd(g.date)}</span>
+      <span class="ell">${oppText(g)}${evtText(g)}</span>
+      <span class="r ha">${g.opp ? (g.away ? "Away" : "Home") : ""}</span></div>`; }).join("");
+  return `<div class="team"><div class="thead"><span class="tag ${gender}">${label}</span><span class="cls">Class ${esc(info.cls)}</span>
+      <span class="rec"><small>RECORD</small>${info.rec}</span></div>
+      ${rows || `<div class="empty">No games on the schedule yet</div>`}</div>`;
+}
+
+function render() {
+  const body = $("body");
+  if (!OFFICE || !schools.length) {
+    body.innerHTML = "";
+    $("dots").innerHTML = "";
+    body.insertAdjacentHTML("beforeend", `<div class="msg">${OFFICE ? `No schools listed for “${esc(OFFICE)}” in teams.json` : "Add ?office=your-office to the URL"}</div>`);
+    return;
+  }
+  const pages = Math.ceil(schools.length / PER_PAGE);
+  pageIdx %= pages;
+  body.innerHTML = schools.slice(pageIdx * PER_PAGE, pageIdx * PER_PAGE + PER_PAGE).map(name =>
+    `<div class="sch"><div class="sch-name">${esc(name)}</div>${teamPanel("girls", name)}${teamPanel("boys", name)}</div>`).join("");
+  $("dots").innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<i class="${i === pageIdx ? "on" : ""}"></i>`).join("") : "";
+  const up = data && data.updated ? new Date(data.updated * 1000) : null;
+  $("foot").textContent = "NSAA schedules · updated " + (up ? up.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
+}
+
+function nextPage() {
+  const body = $("body");
+  body.classList.add("fading");
+  setTimeout(() => { pageIdx++; render(); body.classList.remove("fading"); }, 350);
+}
+
+function tickClock() {
+  const d = new Date();
+  $("time").textContent = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  $("date").textContent = d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
+
+/* ---------- fit the 1920x1080 stage to the screen ----------
+   Some TV browsers report the panel's pixels while laying out a smaller CSS
+   viewport, so take the smallest size any measure reports (same as the Husker boards). */
+const forcedScale = parseFloat(P.get("tvscale"));
+function fitStage() {
+  const de = document.documentElement, vv = window.visualViewport;
+  const pick = vals => { const ok = vals.filter(v => typeof v === "number" && v > 0); return ok.length ? Math.min(...ok) : 0; };
+  const w = pick([innerWidth, de.clientWidth, vv && vv.width]), h = pick([innerHeight, de.clientHeight, vv && vv.height]);
+  if (!w || !h) return;
+  const s = forcedScale > 0 ? forcedScale : Math.min(w / 1920, h / 1080);
+  $("stage").style.transform = `translate(-50%, -50%) scale(${s})`;
+  if (P.get("debug") === "1") {
+    const dbg = $("debug"); dbg.hidden = false;
+    dbg.textContent = `viewport ${w}x${h} • dpr ${devicePixelRatio} • scale ${s.toFixed(3)}${forcedScale > 0 ? " (forced)" : ""}`;
+  }
+}
+
+(async function init() {
+  fitStage();
+  addEventListener("resize", fitStage);
+  addEventListener("load", fitStage);
+  if (window.visualViewport) visualViewport.addEventListener("resize", fitStage);
+  [500, 2000, 5000].forEach(ms => setTimeout(fitStage, ms));
+  setInterval(fitStage, 60000);
+
+  tickClock(); setInterval(tickClock, 15000);
+  await refreshData();
+  render();
+  setInterval(nextPage, ROTATE_S * 1000);
+  setInterval(async () => { await refreshData(); render(); }, DATA_REFRESH_MIN * 60000);
+})();
+</script>
+</body>
+</html>

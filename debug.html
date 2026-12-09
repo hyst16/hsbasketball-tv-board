@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HS Basketball TV — Teams Builder</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; color: #1f2937; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr 380px; gap: 12px; align-items: start; }
+    .panel { border: 1px solid #d1d5db; border-radius: 6px; padding: 12px; }
+    h1, h2 { margin-top: 0; } h2 { font-size: 1.2rem; }
+    input, select, button { box-sizing: border-box; padding: 7px; font: inherit; }
+    input, select { width: 100%; } button { cursor: pointer; }
+    .controls, .team, .office-header, .selected { display: flex; gap: 8px; align-items: center; }
+    .controls { flex-wrap: wrap; margin-top: 8px; } .team, .selected { padding: 6px 0; border-bottom: 1px solid #f3f4f6; }
+    .team-name, .selected-name { flex: 1; } .list { max-height: 520px; overflow: auto; }
+    .cls { color: #6b7280; font-size: .85rem; }
+    .badge { border-radius: 999px; font-size: .75rem; padding: 3px 8px; white-space: nowrap; }
+    .ok { background: #dcfce7; color: #166534; } .warn { background: #fef3c7; color: #92400e; } .missing { background: #fee2e2; color: #991b1b; }
+    .office { border: 1px solid #e5e7eb; border-radius: 5px; padding: 8px; margin-bottom: 8px; }
+    .office-header { justify-content: space-between; font-weight: 600; } pre { overflow: auto; background: #f3f4f6; padding: 8px; }
+    .hint { color: #4b5563; font-size: .875rem; } a { color: #2563eb; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <h1>Debug / Teams Builder — HS Basketball (Girls + Boys)</h1>
+  <p class="hint">Choose a school, add it to an office, then copy the generated JSON to save it in GitHub.
+    Each school shows on the board with both its girls and boys teams.</p>
+  <p id="meta" class="hint">Loading data…</p>
+  <main class="grid">
+    <section class="panel">
+      <h2>Schools</h2>
+      <select id="class-filter"><option value="">All classes</option></select>
+      <p><input id="filter" type="search" placeholder="Filter school names"></p>
+      <div id="team-list" class="list"></div>
+    </section>
+    <section class="panel">
+      <h2>Office builder</h2>
+      <label for="office-select">Office to edit</label>
+      <select id="office-select"><option value="">Create new office</option></select>
+      <p><label for="office-key">Office key</label><input id="office-key" placeholder="mead-office"></p>
+      <div id="selected-list"></div>
+      <div class="controls">
+        <button id="apply">Apply key</button><button id="copy">Copy JSON</button>
+        <button id="download">Download</button><button id="delete">Delete office</button>
+        <a id="github-edit" target="_blank" rel="noopener noreferrer">Edit on GitHub</a>
+        <a id="preview-link" target="_blank" rel="noopener noreferrer">Open office on TV page</a>
+      </div>
+      <h2>Preview</h2><pre id="preview">{}</pre>
+    </section>
+    <section class="panel">
+      <h2>Offices & validation</h2><div id="offices"></div>
+    </section>
+  </main>
+  <script>
+    const REPO_EDIT = "https://github.com/hyst16/hsbasketball-tv-board/edit/main/teams.json";
+    const normalize = value => (value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const slug = value => (value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+    // schools: one entry per school, with the girls and boys class (either may be missing)
+    let schools = [], byKey = {}, config = {};
+    const $ = id => document.getElementById(id);
+
+    function classText(s) {
+      if (s.girls && s.boys && s.girls === s.boys) return `Class ${s.girls}`;
+      return [s.girls ? `Girls ${s.girls}` : "No girls team", s.boys ? `Boys ${s.boys}` : "No boys team"].join(" · ");
+    }
+    function statusBadge(name) {
+      const s = byKey[normalize(name)];
+      const badge = document.createElement("span");
+      if (!s) { badge.className = "badge missing"; badge.textContent = "Missing"; }
+      else if (s.girls && s.boys) { badge.className = "badge ok"; badge.textContent = "Girls + Boys"; }
+      else { badge.className = "badge warn"; badge.textContent = s.girls ? "Girls only" : "Boys only"; }
+      return badge;
+    }
+    function selectedKey() { return $("office-select").value || $("office-key").value.trim(); }
+    function updatePreview() {
+      $("preview").textContent = JSON.stringify(config, null, 2);
+      const key = selectedKey();
+      $("preview-link").href = key ? `./?office=${encodeURIComponent(key)}` : "./";
+    }
+    function populateOffices(selectKey = selectedKey()) {
+      const select = $("office-select");
+      select.replaceChildren(new Option("Create new office", ""));
+      Object.keys(config).sort().forEach(key => select.add(new Option(key, key)));
+      select.value = config[selectKey] ? selectKey : "";
+    }
+    function renderSelected() {
+      const key = selectedKey(), container = $("selected-list");
+      container.replaceChildren();
+      (config[key] || []).forEach((name, i, list) => {
+        const row = document.createElement("div"); row.className = "selected";
+        const label = document.createElement("span"); label.className = "selected-name"; label.textContent = name;
+        const up = document.createElement("button"); up.textContent = "↑"; up.title = "Move up (order on the TV)"; up.disabled = i === 0;
+        up.onclick = () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; render(); };
+        const remove = document.createElement("button"); remove.textContent = "Remove";
+        remove.onclick = () => { config[key] = config[key].filter(team => team !== name); render(); };
+        row.append(label, statusBadge(name), up, remove); container.append(row);
+      });
+      if (!container.children.length) container.textContent = "No schools selected.";
+    }
+    function renderTeamList() {
+      const query = $("filter").value.toLowerCase().trim(), className = $("class-filter").value;
+      const container = $("team-list"); container.replaceChildren();
+      schools.filter(s => (!className || s.girls === className || s.boys === className) && (!query || s.name.toLowerCase().includes(query)))
+        .forEach(s => {
+          const row = document.createElement("div"); row.className = "team";
+          const label = document.createElement("span"); label.className = "team-name";
+          label.append(s.name + " ");
+          const cls = document.createElement("span"); cls.className = "cls"; cls.textContent = `(${classText(s)})`; label.append(cls);
+          const add = document.createElement("button"); add.textContent = "Add";
+          add.onclick = () => {
+            const key = selectedKey() || `${slug(s.name)}-office`;
+            if (!config[key]) config[key] = [];
+            if (!config[key].some(name => normalize(name) === normalize(s.name))) config[key].push(s.name);
+            $("office-key").value = key; render();
+          };
+          const used = Object.values(config).some(names => names.some(name => normalize(name) === normalize(s.name)));
+          const badge = document.createElement("span"); badge.className = `badge ${used ? "ok" : "warn"}`; badge.textContent = used ? "Assigned" : "Unassigned";
+          row.append(label, add, badge); container.append(row);
+        });
+    }
+    function renderOffices() {
+      const container = $("offices"); container.replaceChildren();
+      Object.keys(config).sort().forEach(key => {
+        const card = document.createElement("div"); card.className = "office";
+        const header = document.createElement("div"); header.className = "office-header";
+        const title = document.createElement("a"); title.textContent = key; title.href = `./?office=${encodeURIComponent(key)}`; title.target = "_blank";
+        const edit = document.createElement("button"); edit.textContent = "Edit";
+        edit.onclick = () => { $("office-select").value = key; $("office-key").value = key; render(); };
+        header.append(title, edit); card.append(header);
+        config[key].forEach(name => {
+          const row = document.createElement("div"); row.className = "team";
+          const label = document.createElement("span"); label.className = "team-name"; label.textContent = name;
+          row.append(label, statusBadge(name)); card.append(row);
+        });
+        container.append(card);
+      });
+    }
+    function render() { populateOffices(); renderSelected(); renderTeamList(); renderOffices(); updatePreview(); }
+
+    async function load() {
+      try {
+        const nocache = "?v=" + Date.now();
+        const [data, saved] = await Promise.all([
+          fetch("data/basketball.json" + nocache).then(r => r.ok ? r.json() : Promise.reject(new Error("basketball.json unavailable"))),
+          fetch("teams.json" + nocache).then(r => r.ok ? r.json() : Promise.reject(new Error("teams.json unavailable")))
+        ]);
+        for (const gender of ["girls", "boys"]) {
+          for (const [key, t] of Object.entries(data[gender] || {})) {
+            (byKey[key] ||= { name: t.team })[gender] = t.class;
+          }
+        }
+        schools = Object.values(byKey).sort((a, b) => a.name.localeCompare(b.name));
+        config = saved;
+        [...new Set(schools.flatMap(s => [s.girls, s.boys]).filter(Boolean))].sort()
+          .forEach(c => $("class-filter").add(new Option(`Class ${c}`, c)));
+        $("meta").textContent = `Scrape updated: ${new Date((data.updated || 0) * 1000).toLocaleString()} · ${schools.length} schools`;
+        render();
+      } catch (error) { $("meta").textContent = `Error loading data: ${error.message}`; }
+    }
+    $("github-edit").href = REPO_EDIT;
+    $("filter").oninput = renderTeamList; $("class-filter").onchange = renderTeamList;
+    $("office-select").onchange = () => { $("office-key").value = $("office-select").value; renderSelected(); updatePreview(); };
+    $("apply").onclick = () => { const oldKey = $("office-select").value, key = $("office-key").value.trim(); if (!key) return alert("Enter an office key."); if (oldKey && oldKey !== key) { config[key] = config[oldKey]; delete config[oldKey]; } else if (!config[key]) config[key] = []; $("office-key").value = key; render(); };
+    $("delete").onclick = () => { const key = $("office-select").value; if (!key) return alert("Select an office to delete."); if (confirm(`Delete ${key}?`)) { delete config[key]; $("office-key").value = ""; render(); } };
+    $("copy").onclick = async () => { await navigator.clipboard.writeText(JSON.stringify(config, null, 2)); alert("JSON copied."); };
+    $("download").onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], { type: "application/json" })); const link = document.createElement("a"); link.href = url; link.download = "teams.json"; link.click(); URL.revokeObjectURL(url); };
+    load();
+  </script>
+</body>
+</html>
