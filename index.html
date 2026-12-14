@@ -49,6 +49,8 @@
     font-size:24px; padding:0 6px; border-top:1px solid var(--line); }
   .g-row .d { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
   .g-row.next .d { color:var(--ink); font-weight:700; }
+  /* Small section headings: RECENT (results) and UPCOMING (schedule) */
+  .sec { flex:0 0 auto; font-size:14px; font-weight:800; letter-spacing:2.5px; color:var(--muted); padding:6px 6px 4px; }
   .g-row.today { background:rgba(232,119,46,.16); border-radius:8px; }
   .g-row.today .d { color:var(--accent); }
   .g-row .r { display:flex; gap:10px; align-items:center; font-variant-numeric:tabular-nums; font-weight:800; white-space:nowrap; }
@@ -155,9 +157,11 @@ function teamPanel(gender, name) {
   }
   const t0 = today().getTime();
   const rows =
+    (info.past.length ? `<div class="sec">RECENT</div>` : "") +
     info.past.map(g => `<div class="g-row"><span class="d">${dmd(g.date)}</span>
       <span class="ell">${oppText(g)}${evtText(g)}</span>
       <span class="r"><span class="pill ${g.wl}">${g.wl}</span>${esc(g.score)}</span></div>`).join("") +
+    (info.next.length ? `<div class="sec up">UPCOMING</div>` : "") +
     info.next.map(g => { const isToday = D(g.date).getTime() === t0; return `<div class="g-row next${isToday ? " today" : ""}">
       <span class="d">${isToday ? "TONIGHT" : dmd(g.date)}</span>
       <span class="ell">${oppText(g)}${evtText(g)}</span>
