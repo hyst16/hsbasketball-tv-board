@@ -40,6 +40,17 @@ Use the links to open each office directly:
   - Clarkson
   - Leigh
 
+- [syracuse-office](https://hyst16.github.io/hsbasketball-tv-board/?office=syracuse-office)
+  - Syracuse
+  - Palmyra
+  - Sterling
+  - Elmwood-Murdock
+  - Weeping Water
+  - Nebraska City
+  - Lourdes Central Catholic
+  - Johnson County Central
+  - Conestoga
+
 - [tarnov-office](https://hyst16.github.io/hsbasketball-tv-board/?office=tarnov-office)
   - Columbus
   - Columbus Lakeview
